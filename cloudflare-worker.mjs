@@ -294,13 +294,13 @@ function founderAskPage(user, env, result = {}) {
   <h1>Ask <em>B.E.N.</em></h1>
   <p>Experimental advice only. The materials are draft proposals, not adopted policy. This assistant cannot take actions, see private Drive files, or check current board decisions.</p>
   ${result.error ? `<p class="warning" role="alert">${esc(result.error)}</p>` : ''}
-  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>Response for human review</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
-  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : '<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
+  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>${result.kind==='draft-reference'?'Draft reference (not AI-generated)':result.kind==='records-unavailable'?'Live records unavailable':'Response for human review'}</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
+  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : result.kind==='records-unavailable'?'':'<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
   ${ready ? `<form class="task" method="post" action="/admin/ask">
     <input type="hidden" name="csrf" value="${esc(user.csrf)}">
     <label for="question">Your question (up to 1,200 characters)</label>
     <textarea id="question" name="question" rows="5" maxlength="1200" required></textarea>
-    <p>Cloudflare Workers AI processes the question and selected public draft material. B.E.N. does not save questions or replies. Leave out names of private individuals, casework, contacts and credentials.</p>
+    <p>Cloudflare Workers AI processes the question and selected public draft material unless an editorially reviewed draft reference is available. B.E.N. does not save questions or replies. Leave out names of private individuals, casework, contacts and credentials.</p>
     <label><input style="width:auto" type="checkbox" name="consent" value="yes" required> This is a non-sensitive question I agree to send.</label>
     <button class="btn" type="submit">Ask B.E.N.</button>
   </form>` : '<p role="status">The model is not enabled for this staging workspace.</p>'}`,result.status || 200);

@@ -18,6 +18,8 @@
     "eval:creative": "node scripts/evaluate-creative.mjs --dry-run",
     "eval:creative:run": "node scripts/evaluate-creative.mjs --run",
     "eval:founder": "node scripts/evaluate-founder.mjs",
-    "eval:founder:local": "node scripts/evaluate-founder.mjs --run-local"
+    "eval:founder:local": "node scripts/evaluate-founder.mjs --run-local",
+    "eval:founder:llama-local": "node scripts/evaluate-founder.mjs --run-llama-local",
+    "roadmap:audit": "node scripts/audit-roadmap.mjs"
   }
 }
