@@ -4,13 +4,12 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { handleRequest } from '../cloudflare-worker.mjs';
 const BASE='https://ben-os-staging.selvagrow7.workers.dev';
+const identitySchema=readFileSync(new URL('../ben-pilot-identity-schema.sql', import.meta.url), 'utf8');
 const migration=readFileSync(new URL('../ben-founder-schema.sql', import.meta.url), 'utf8');
 function dbMock(){
   const sqlite=new DatabaseSync(':memory:');
-  sqlite.exec(`PRAGMA foreign_keys=ON;
-  CREATE TABLE users(id TEXT PRIMARY KEY, github_id INTEGER UNIQUE NOT NULL,github_login TEXT NOT NULL,display_name TEXT NOT NULL,joined_at INTEGER NOT NULL,last_login INTEGER NOT NULL,status TEXT NOT NULL DEFAULT 'pending',code_version TEXT,adult_attested INTEGER NOT NULL DEFAULT 0,creative_bio TEXT NOT NULL DEFAULT '',creative_disciplines TEXT NOT NULL DEFAULT '[]',creative_tags TEXT NOT NULL DEFAULT '[]',open_to_collab INTEGER NOT NULL DEFAULT 0,open_to_mentor INTEGER NOT NULL DEFAULT 0);
-  CREATE TABLE oauth_states(hash TEXT PRIMARY KEY,expires_at INTEGER NOT NULL);
-  CREATE TABLE sessions(hash TEXT PRIMARY KEY,user_id TEXT NOT NULL,csrf TEXT NOT NULL,expires_at INTEGER NOT NULL,FOREIGN KEY(user_id) REFERENCES users(id) ON DELETE CASCADE);`);
+  sqlite.exec('PRAGMA foreign_keys=ON;');
+  sqlite.exec(identitySchema);
   function stmt(sql, args=[]){return {
     bind(...next){return stmt(sql, next)},
     async first(){return sqlite.prepare(sql).get(...args) || null},
@@ -31,7 +30,7 @@ function post(session,params,origin=BASE){return req('/admin/task',{method:'POST
 
 test('staging login and health work before the new migration',async()=>{const e=env(),{session}=await login(e);const h=await (await handleRequest(req('/api/health'),e)).json();assert.equal(h.databaseConnected,true);assert.equal(h.founderWorkspaceReady,false);const dash=await handleRequest(req('/admin',{headers:{cookie:session}}),e);assert.equal(dash.status,200);assert.match(await dash.text(),/One more setup step required/);});
 test('no private board info is returned to guests',async()=>{const e=env();e.DB.raw.exec(migration);const a=await handleRequest(req('/api/steward/launch'),e);assert.equal(a.status,403);const b=await handleRequest(req('/admin'),e);assert.equal(b.status,302);const c=await handleRequest(req('/admin/task',{method:'POST',headers:{origin:BASE},body:form({csrf:'x'})}),e);assert.equal(c.status,403);});
-test('migration creates two tables and can safely rerun',()=>{const e=env();e.DB.raw.exec(migration);e.DB.raw.exec(migration);assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('audit','founder_updates')").get().n,2);});
+test('isolated identity bootstrap and board migration can safely rerun',async()=>{const e=env(); e.DB.raw.exec(migration); const {session}=await login(e); e.DB.raw.exec(identitySchema); e.DB.raw.exec(migration); assert.equal(e.DB.raw.prepare("SELECT COUNT(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('users','oauth_states','sessions','audit','founder_updates')").get().n,5); assert.equal((await (await handleRequest(req('/api/me',{headers:{cookie:session}}),e)).json()).user.role,'founder');});
 test('founder board lists 22 correct source tasks, all unstarted before progress',async()=>{const e=env();e.DB.raw.exec(migration);const {session}=await login(e);const r=await handleRequest(req('/api/steward/launch',{headers:{cookie:session}}),e);assert.equal(r.status,200);const x=await r.json();assert.equal(x.actions.length,22);assert.equal(x.totals.not_started,22);assert.ok(x.actions.find(a=>a.id==='ACT-001'&&a.title==='Review and agree Charter and Code'));const page=await handleRequest(req('/admin',{headers:{cookie:session}}),e);assert.match(await page.text(),/ACT-022/);});
 test('founder can update one task with a CSRF-protected form, creating audit record',async()=>{const e=env();e.DB.raw.exec(migration);const {session,csrf}=await login(e);const r=await handleRequest(post(session,{csrf}),e);assert.equal(r.status,303);assert.equal(r.headers.get('location'),'/admin?updated=ACT-001');const row=e.DB.raw.prepare('SELECT * FROM founder_updates WHERE action_id=?').get('ACT-001');assert.equal(row.state,'in_progress');assert.equal(row.public_note,'The founders started the document review.');assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM audit').get().n,1);const x=await (await handleRequest(req('/api/steward/launch',{headers:{cookie:session}}),e)).json();assert.equal(x.totals.in_progress,1);assert.equal(x.totals.not_started,21);});
 test('without CSRF or with hostile origin, updates cannot occur',async()=>{const e=env();e.DB.raw.exec(migration);const {session,csrf}=await login(e);const bad=await handleRequest(post(session,{csrf:'wrong'}),e);assert.equal(bad.status,403);const evil=await handleRequest(post(session,{csrf},'https://hostile.example'),e);assert.equal(evil.status,403);assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM founder_updates').get().n,0);});
@@ -201,3 +200,47 @@ if (process.env.BEN_TEST_LLAMA_WORKER==='1') {
     assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM audit').get().n,0);
   });
 }
+
+test('founder forms preserve same-origin POST provenance without leaking referrers off-site', async () => {
+ const e=env();e.DB.raw.exec(migration);const calls=enableAI(e);
+ const {session,csrf}=await login(e);
+ for(const path of ['/admin','/admin/ask']){
+   const r=await handleRequest(req(path,{headers:{cookie:session}}),e);
+   assert.equal(r.status,200);
+   assert.equal(r.headers.get('referrer-policy'),'same-origin');
+ }
+ const opaque=await handleRequest(ask(session,csrf,'Explain private casework',{origin:'null'}),e);
+ assert.equal(opaque.status,403);
+ assert.equal(calls.length,0);
+});
+
+test('supported Workers AI model returns only the final chat completion, with storage and thinking disabled', async () => {
+ const e=env();e.DB.raw.exec(migration);enableAI(e);
+ e.AI.run=async (model,args)=>{
+   assert.equal(model,'@cf/google/gemma-4-26b-a4b-it');
+   assert.equal(args.store,false);
+   assert.equal(args.chat_template_kwargs.enable_thinking,false);
+   assert.equal(args.max_completion_tokens,180);
+   return {choices:[{message:{content:'The draft [BEN-06] separates steward operations, member information and private casework.',reasoning_content:'Internal provider reasoning'}}]};
+ };
+ const {session,csrf}=await login(e);
+ const r=await handleRequest(ask(session,csrf,'How should we separate steward operations, member information and private casework?'),e);
+ assert.equal(r.status,200);
+ const body=await r.text();
+ assert.match(body,/separates steward operations, member information and private casework/);
+ assert.doesNotMatch(body,/Internal provider reasoning/);
+});
+
+test('the decision reflection is collapsed unless requested, with no answers to submit', async()=>{
+ const e=env();e.DB.raw.exec(migration);enableAI(e,'Take a moment to think about what would make that group feel welcoming.');
+ const {session,csrf}=await login(e);
+ const suggested=await handleRequest(ask(session,csrf,'I am torn about joining a community art group.'),e);
+ const offer=await suggested.text();
+ assert.match(offer,/<details class="card" lang="en">/);
+ assert.match(offer,/Would you like to take the B\.E\.N\. Test to help you decide\?/);
+ const requested=await handleRequest(ask(session,csrf,'Can I take the B.E.N. Test?'),e);
+ const html=await requested.text();
+ assert.match(html,/<details class="card" lang="en" open>/);
+ assert.match(html,/Does it keep the human element intact\?/);
+ assert.equal((html.match(/<form /g)||[]).length,1);
+});

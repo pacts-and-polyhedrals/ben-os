@@ -36,3 +36,23 @@ test('all P01-P06 have separately evidenced milestones and unresolved gates; non
  assert(js.includes('/api/public-build-status'));
  assert(js.includes('release gates remain'));
 });
+
+test('readiness reports configuration without invoking or claiming verified inference', async () => {
+ let modelCalls=0;
+ const base=mockEnv();
+ const model={run(){modelCalls++;throw Error('a heartbeat must not invoke the model');}};
+ const limit={limit(){throw Error('a heartbeat must not spend user quota');}};
+ for(const [expected, env] of [
+   [false,base],[false,{...base,BEN_FOUNDER_AI:'enabled',AI:model}],
+   [false,{...base,BEN_FOUNDER_AI:'disabled',AI:model,FOUNDER_AI_LIMIT:limit}],
+   [true,{...base,BEN_FOUNDER_AI:'enabled',AI:model,FOUNDER_AI_LIMIT:limit}],
+ ]){
+   const health=await (await handleRequest(new Request(url+'/api/health'),env)).json();
+   const {runtime}=await (await handleRequest(new Request(url+'/api/public-build-status'),env)).json();
+   assert.equal(health.modelConfigured,expected);
+   assert.equal(runtime.aiConfigured,expected);
+   assert.equal(health.modelConnected,false);
+   assert.equal(runtime.aiConnected,false);
+ }
+ assert.equal(modelCalls,0);
+});
