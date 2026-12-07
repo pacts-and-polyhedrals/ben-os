@@ -57,7 +57,8 @@ summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:foc
     status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
-      'Referrer-Policy': 'no-referrer', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' },
+      // Same-origin forms must send their Origin; no referrer is sent off-site.
+      'Referrer-Policy': 'same-origin', 'Strict-Transport-Security': 'max-age=31536000; includeSubDomains' },
   });
 }
 function config(env) {
@@ -289,13 +290,18 @@ async function founderPage(user, env, saved) {
 function founderAskPage(user, env, result = {}) {
   if (!user) return redirect('/?auth=not-authorized');
   if (!permitted(user)) return html('<h1>Access denied</h1>',403);
-  const ready=founderAIReady(env), sources=result.sources || [];
+  const ready=founderAIReady(env), sources=result.sources || [], reflection=result.reflection;
+  const reflectionCard=reflection ? `<details class="card" lang="${esc(reflection.lang)}"${reflection.explicit?' open':''}>
+    <summary>${esc(reflection.invitation)}</summary><p>${esc(reflection.note)}</p>
+    <ol>${reflection.questions.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>
+    </details>` : '';
   return html(`<p><a href="/admin">Back to founder workspace</a></p>
   <h1>Ask <em>B.E.N.</em></h1>
   <p>Experimental advice only. The materials are draft proposals, not adopted policy. This assistant cannot take actions, see private Drive files, or check current board decisions.</p>
   ${result.error ? `<p class="warning" role="alert">${esc(result.error)}</p>` : ''}
-  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>${result.kind==='draft-reference'?'Draft reference (not AI-generated)':result.kind==='records-unavailable'?'Live records unavailable':'Response for human review'}</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
-  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : result.kind==='records-unavailable'?'':'<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
+  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>${result.kind==='draft-reference'?'Draft reference (not AI-generated)':result.kind==='records-unavailable'?'Live records unavailable':result.kind==='urgent-human-support'?'Get human support now':result.kind==='clinical-boundary'?'Creative support, not diagnosis':result.kind==='human-connection-boundary'?'Support and boundaries':result.kind==='listen-only'?'Listening, not advice':result.kind==='peer-invitation'?'An optional invitation':'Response for human review'}</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
+  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : ['records-unavailable','urgent-human-support','clinical-boundary','human-connection-boundary','listen-only','peer-invitation'].includes(result.kind)?'':'<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
+  ${reflectionCard}
   ${ready ? `<form class="task" method="post" action="/admin/ask">
     <input type="hidden" name="csrf" value="${esc(user.csrf)}">
     <label for="question">Your question (up to 1,200 characters)</label>
@@ -315,7 +321,7 @@ export async function handleRequest(req, env, githubFetch = fetch) {
     if (pathname === '/api/health' && req.method === 'GET') {
       const result = await env.DB.prepare('SELECT 1 AS ok').first();
       return json({ service:'B.E.N. founder staging', version:'0.3.3', databaseConnected:result?.ok===1, founderWorkspaceReady:await boardReady(env),
-        loginConfigured:true, registrationEnabled:false, modelConnected:false, status:'founder-workspace-pilot' });
+        loginConfigured:true, registrationEnabled:false, modelConfigured:founderAIReady(env), modelConnected:false, status:'founder-workspace-pilot' });
     }
     // Public read-only heartbeat for the GitHub Pages roadmap. No credentials,
     // member data, privileged decisions or private Drive links are returned.
@@ -330,7 +336,7 @@ export async function handleRequest(req, env, githubFetch = fetch) {
           databaseConnected:database?.ok===1,
           founderWorkspaceReady:workboard,
           githubLoginConfigured:!!(cfg.clientId && cfg.secret && cfg.founders.size + cfg.stewards.size),
-          registrationEnabled:false, aiConnected:false, driveConnected:false,
+          registrationEnabled:false, aiConfigured:founderAIReady(env), aiConnected:false, driveConnected:false,
         },
         certification:'not-assessed',
         note:'Working technical milestones are not production certification or adopted governance.'
