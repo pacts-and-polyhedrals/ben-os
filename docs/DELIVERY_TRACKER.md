@@ -76,3 +76,13 @@ This table is a **technical implementation inventory**, not approval of B.E.N. p
 ## Delivery rule
 
 A module moves to `verified_complete` only after all applicable conditions above have actual evidence; a passing build is not a substitute for compliance or human adoption.
+
+## Reproduce the full roadmap inventory
+
+Run `npm run roadmap:audit` for the dependency-ordered register or
+`npm run roadmap:audit -- --json` for structured output. It validates the
+53-module and 212-story cross-references and lists the recorded baselines,
+evidence locations and gates. It does not mark anything verified or invent
+evidence where no review has been recorded. For each module, review the actual
+test/decision artifacts before changing acceptance status; keep sources and
+dates scoped to exactly what they demonstrate.

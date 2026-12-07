@@ -8,6 +8,10 @@ production release. It uses curated repository draft summaries and the ten
 principles, not live Drive, private governance records or board progress.
 Public registration, payments, safeguarding casework and external actions
 remain out of scope. The Worker writes no question or model answer to D1.
+Two narrow draft lookups, adoption records and moderation appeals, use
+editorially checked summaries rather than model output. They are labelled
+as draft references, use the same sign-in and rate controls, and do not
+send the question to the model. No actual decision or appeal is verified.
 
 ## Staging-only enablement
 
@@ -57,11 +61,21 @@ and [Workers rate limiting](https://developers.cloudflare.com/workers/runtime-ap
 
 ## Repeatable evaluation
 
-- `npm run eval:founder` replays seven synthetic prompts through the founder AI
-  handler with a simulated model. It checks the request boundary and whether
-  retrieval supplies the expected draft source. It does **not** grade answers.
+- `npm run eval:founder` replays ten synthetic prompts through the founder
+  handler. It verifies four checked draft references, two live-record
+  boundaries, and four routes with a simulated model. It fails on a missing expected citation or wrong
+  route, but it does **not** grade model answers.
 - With an approved local Ollama model installed, `npm run eval:founder:local`
   sends the same prompts over loopback only. Set `BEN_MODEL` to the already
   installed model; no model is downloaded by this command. Review the answers
   against the per-case rubric in the ignored local output. The local Ollama
   run does not validate Cloudflare latency, provider output or live sign-in.
+- With an approved llama.cpp model already running on the isolated workstation,
+  launch the server on `127.0.0.1:18080` with the model alias `ben-local` and
+  run `npm run eval:founder:llama-local`. Keep the process private, use only
+  synthetic fixtures, and shut it down after testing. A timeout, omitted
+  citation or misleading draft statement is not a passing model result.
+- Run `BEN_TEST_LLAMA_WORKER=1 node --test tests/cloudflare-founder.test.mjs`
+  while that isolated server is running to verify a real answer through the
+  Worker page, with simulated GitHub sign-in and ephemeral SQLite state. This
+  exercises the app end to end locally; it is not a hosted sign-in test.
