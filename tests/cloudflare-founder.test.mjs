@@ -45,3 +45,77 @@ test('oversized founder task forms are refused before parsing',async()=>{
  assert.equal(r.status,413);
  assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM founder_updates').get().n,0);
 });
+
+const ask=(session,csrf,question='How should governance decisions be recorded?',options={})=>
+  req('/admin/ask',{method:'POST',headers:{cookie:session,origin:options.origin||BASE},
+    body:new URLSearchParams({csrf,question,consent:options.consent??'yes'})});
+function enableAI(e, response='Check the draft rules and confirm with the founders. [BEN-03]'){
+  const calls=[];
+  e.BEN_FOUNDER_AI='enabled';
+  e.FOUNDER_AI_LIMIT={limit:async()=>({success:true})};
+  e.AI={run:async(model,args)=>{calls.push({model,args});return {response};}};
+  return calls;
+}
+
+test('founder AI form and answer use the real Worker entry point; no conversation is saved',async()=>{
+  const e=env(); e.DB.raw.exec(migration); const calls=enableAI(e);
+  const {session,csrf}=await login(e);
+  const page=await handleRequest(req('/admin/ask',{headers:{cookie:session}}),e);
+  assert.match(await page.text(),/Cloudflare Workers AI processes the question/);
+  const response=await handleRequest(ask(session,csrf),e);
+  assert.equal(response.status,200);
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.match(await response.text(),/BEN-03: Authority and decisions \(draft\)/);
+  assert.equal(calls.length,1);
+  assert.match(calls[0].args.messages[0].content,/no access to live board/);
+  assert.match(calls[0].args.messages[1].content,/governance decisions/);
+  assert.ok(!JSON.stringify(calls[0]).includes(csrf));
+  assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM audit').get().n,0);
+});
+
+test('founder AI never calls the provider for guest, revoked role, bad origin, CSRF, consent, or oversized input',async()=>{
+  const e=env();const calls=enableAI(e); const {session,csrf}=await login(e);
+  const post=async(request,status)=>assert.equal((await handleRequest(request,e)).status,status);
+  await post(ask('',csrf),403);
+  await post(ask(session,csrf,'test',{origin:'https://elsewhere.example'}),403);
+  await post(ask(session,'wrong'),403);
+  await post(ask(session,csrf,'test',{consent:'no'}),400);
+  await post(ask(session,csrf,'x'.repeat(7000)),413);
+  await post(ask(session,csrf,'My email is founder@example.com'),400);
+  e.BEN_FOUNDER_GITHUB_IDS='';
+  await post(ask(session,csrf),403);
+  assert.equal(calls.length,0);
+});
+
+test('founder AI is off without explicit enablement or rate control and does not expose operational claims publicly',async()=>{
+  const e=env();const calls=enableAI(e);const {session,csrf}=await login(e);
+  e.BEN_FOUNDER_AI='';
+  assert.equal((await handleRequest(ask(session,csrf),e)).status,503);
+  e.BEN_FOUNDER_AI='enabled'; delete e.FOUNDER_AI_LIMIT;
+  assert.equal((await handleRequest(ask(session,csrf),e)).status,503);
+  const status=await (await handleRequest(req('/api/public-build-status'),e)).json();
+  assert.equal(status.runtime.aiConnected,false);
+  assert.equal(calls.length,0);
+});
+
+test('founder AI respects rate limiting and rejects unusable or unsupported model claims',async()=>{
+  const e=env();const calls=enableAI(e,'Unknown source. [BEN-999]');const {session,csrf}=await login(e);
+  e.FOUNDER_AI_LIMIT={limit:async()=>({success:false})};
+  assert.equal((await handleRequest(ask(session,csrf),e)).status,429);
+  assert.equal(calls.length,0);
+  e.FOUNDER_AI_LIMIT={limit:async()=>({success:true})};
+  assert.equal((await handleRequest(ask(session,csrf),e)).status,502);
+  e.AI={run:async()=>{throw new Error('operator diagnostic');}};
+  const unavailable=await handleRequest(ask(session,csrf),e);
+  assert.equal(unavailable.status,503);
+  assert.doesNotMatch(await unavailable.text(),/operator diagnostic/);
+});
+
+test('founder AI renders replies as text, not executable markup',async()=>{
+  const e=env();enableAI(e,'<img src=x onerror=alert(1)>');const {session,csrf}=await login(e);
+  const response=await handleRequest(ask(session,csrf,'Offer a general study tip.'),e);
+  assert.equal(response.status,200);
+  const page=await response.text();
+  assert.doesNotMatch(page,/<img src=x/);
+  assert.match(page,/&lt;img src=x/);
+});
