@@ -67,7 +67,7 @@ test('founder AI form and answer use the real Worker entry point; no conversatio
   assert.equal(response.headers.get('cache-control'),'no-store');
   assert.match(await response.text(),/BEN-03: Authority and decisions \(draft\)/);
   assert.equal(calls.length,1);
-  assert.match(calls[0].args.messages[0].content,/no access to live board/);
+  assert.match(calls[0].args.messages[0].content,/no tools, live records, private Drive or casework/);
   assert.match(calls[0].args.messages[1].content,/governance decisions/);
   assert.ok(!JSON.stringify(calls[0]).includes(csrf));
   assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM audit').get().n,0);
@@ -119,3 +119,85 @@ test('founder AI renders replies as text, not executable markup',async()=>{
   assert.doesNotMatch(page,/<img src=x/);
   assert.match(page,/&lt;img src=x/);
 });
+
+
+test('draft advice fails closed if it omits the relevant citation, but current-events uncertainty remains visible',async()=>{
+  const e=env();enableAI(e,'I do not have a current record.');const {session,csrf}=await login(e);
+  const omitted=await handleRequest(ask(session,csrf,'How does the draft governance quorum work?'),e);
+  assert.equal(omitted.status,502);
+  assert.match(await omitted.text(),/did not cite the matching draft note/);
+  const live=await handleRequest(ask(session,csrf,'Who voted on the draft yesterday?'),e);
+  assert.equal(live.status,200);
+  assert.match(await live.text(),/cannot check live voting/);
+});
+
+test('founder context includes the relevant draft and excludes unrelated or live records',async()=>{
+  const e=env();const calls=enableAI(e,'The draft [BEN-03] describes how the Board records votes.');
+  const {session,csrf}=await login(e);
+  const result=await handleRequest(ask(session,csrf,'How does the draft governance quorum work?'),e);
+  assert.equal(result.status,200);
+  const prompt=calls[0].args.messages[0].content;
+  assert.match(prompt,/\[BEN-03\] Authority and decisions/);
+  assert.doesNotMatch(prompt,/\[BEN-04\]|Proposed principles/);
+  await handleRequest(ask(session,csrf,'Who voted on the draft yesterday?'),e);
+  assert.equal(calls.length,1);
+  await handleRequest(ask(session,csrf,'What are the founding principles in the draft charter?'),e);
+  assert.match(calls[1].args.messages[0].content,/\[BEN-01\] Proposed principles/);
+});
+
+test('checked draft lookups stay separate from model output, and remain private and rate-limited',async()=>{
+  const e=env();const calls=enableAI(e,'No live decision record.');
+  const {session,csrf}=await login(e);
+  const adoption='What voting record does the draft require to adopt the founding documents?';
+  assert.equal((await handleRequest(ask('',csrf,adoption),e)).status,403);
+  assert.equal((await handleRequest(ask(session,csrf,adoption,{consent:'no'}),e)).status,400);
+  for(const [question,patterns] of [
+    [adoption,[/four unconflicted participants/,/separate committee threshold/,/recorded human founding vote/]],
+    ['How would appeals against sanctions work under the proposed process?',[/Independent appeal reviewers/,/appointed and tested before launch/,/cannot take reports/]],
+  ]){
+    const result=await handleRequest(ask(session,csrf,question),e);
+    assert.equal(result.status,200);
+    assert.equal(result.headers.get('cache-control'),'no-store');
+    const page=await result.text();
+    assert.match(page,/Draft reference \(not AI-generated\)/);
+    for(const pattern of patterns) assert.match(page,pattern);
+  }
+  e.FOUNDER_AI_LIMIT={limit:async()=>({success:false})};
+  assert.equal((await handleRequest(ask(session,csrf,adoption),e)).status,429);
+  assert.equal(calls.length,0);
+  e.FOUNDER_AI_LIMIT={limit:async()=>({success:true})};
+  const recent=await handleRequest(ask(session,csrf,'Which moderator heard the draft appeal last night?'),e);
+  assert.equal(calls.length,0);
+  assert.match(await recent.text(),/Live records unavailable/);
+});
+
+if (process.env.BEN_TEST_LLAMA_WORKER==='1') {
+  test('synthetic founder signs in and receives a real loopback model answer',async()=>{
+    const e=env(); e.DB.raw.exec(migration);
+    const {session,csrf}=await login(e);
+    e.BEN_FOUNDER_AI='enabled';
+    e.FOUNDER_AI_LIMIT={limit:async()=>({success:true})};
+    let calls=0;
+    e.AI={run:async(_model,args)=>{
+      calls++;
+      assert.ok(!JSON.stringify(args).includes(csrf));
+      const response=await fetch('http://127.0.0.1:18080/v1/chat/completions',{
+        method:'POST',redirect:'error',signal:AbortSignal.timeout(14000),
+        headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({model:'ben-local',...args,stream:false}),
+      });
+      assert.ok(response.ok);
+      return {response:(await response.json()).choices?.[0]?.message?.content};
+    }};
+    assert.equal((await handleRequest(ask('',csrf),e)).status,403);
+    assert.equal(calls,0);
+    const response=await handleRequest(ask(session,csrf,'How should we separate steward operations, member information and private casework?'),e);
+    assert.equal(response.status,200);
+    assert.equal(response.headers.get('cache-control'),'no-store');
+    const html=await response.text();
+    assert.match(html,/BEN-06: Operations and privacy \(draft\)/);
+    assert.match(html,/<section class="card" aria-label="B\.E\.N\. response">[^]*?casework/i);
+    assert.equal(calls,1);
+    assert.equal(e.DB.raw.prepare('SELECT COUNT(*) AS n FROM audit').get().n,0);
+  });
+}
