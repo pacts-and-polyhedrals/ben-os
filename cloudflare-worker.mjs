@@ -5,6 +5,8 @@
  * No secrets, user tokens, or member data are included in this source file.
  */
 
+import { answerFounderQuestion, founderAIReady } from './src/founder-ai.mjs';
+
 const SESSION_AGE_SECONDS = 24 * 60 * 60;
 const STATE_AGE_SECONDS = 10 * 60;
 const COOKIE_SESSION = '__Host-ben_session';
@@ -49,7 +51,7 @@ function html(content, status = 200) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="color-scheme" content="dark"><title>B.E.N. — Staging Identity</title>
 <style>html{font-family:system-ui,sans-serif;background:#151024;color:#f5efff}body{max-width:790px;margin:6vh auto;padding:20px}main{background:#251a3c;border:1px solid #62447f;border-radius:18px;padding:clamp(22px,5vw,38px)}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1}h1 em{color:#f9c96a;font-style:normal}p,li{line-height:1.65;color:#d4c6e6}.pill{color:#d9bfef;font-size:.85rem;letter-spacing:.14em;text-transform:uppercase}a,.btn{color:#fbd17e}.btn{display:inline-block;background:#f9c96a;color:#1a1232;padding:12px 20px;border:0;border-radius:12px;font-size:1rem;font-weight:700;text-decoration:none;cursor:pointer}a:focus-visible,.btn:focus-visible{outline:3px solid white;outline-offset:4px}.quiet{color:#c7b5dd}.card{background:#342447;padding:18px;border-radius:12px;margin:18px 0}.safe{color:#b9f2c9}.warning{color:#ffd38d}footer{padding-top:30px;color:#a99bc2;font-size:.9rem}
-summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f9c96a;outline-offset:3px}.task{border:1px solid #634881;border-radius:12px;padding:14px;margin:12px 0;background:#2f2248}.task small{color:#d8bbf3}.task p{margin:.7em 0}.task label{display:block;margin:12px 0 4px;color:#f3e2ff;font-weight:600}.task input,.task select{width:100%;padding:9px;border-radius:8px;border:1px solid #8069a2;background:#1a132b;color:#fff;font:inherit;box-sizing:border-box}.task .btn{margin-top:14px}.mini{color:#d5c6e7;font-size:.9rem}.grid{display:flex;flex-wrap:wrap;gap:12px}.grid .card{flex:1 1 140px;margin:8px 0}.toplinks{display:flex;gap:14px;flex-wrap:wrap}.sectiontitle{border-top:1px solid #685080;padding-top:16px;margin-top:28px}.updated{background:#214631;color:#d6ffe1;padding:10px;border-radius:9px}.lock{opacity:.85}a{overflow-wrap:anywhere}</style></head>
+summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f9c96a;outline-offset:3px}.task{border:1px solid #634881;border-radius:12px;padding:14px;margin:12px 0;background:#2f2248}.task small{color:#d8bbf3}.task p{margin:.7em 0}.task label{display:block;margin:12px 0 4px;color:#f3e2ff;font-weight:600}.task input,.task select,.task textarea{width:100%;padding:9px;border-radius:8px;border:1px solid #8069a2;background:#1a132b;color:#fff;font:inherit;box-sizing:border-box}.task .btn{margin-top:14px}.mini{color:#d5c6e7;font-size:.9rem}.grid{display:flex;flex-wrap:wrap;gap:12px}.grid .card{flex:1 1 140px;margin:8px 0}.toplinks{display:flex;gap:14px;flex-wrap:wrap}.sectiontitle{border-top:1px solid #685080;padding-top:16px;margin-top:28px}.updated{background:#214631;color:#d6ffe1;padding:10px;border-radius:9px}.lock{opacity:.85}a{overflow-wrap:anywhere}</style></head>
 <body><main><div class="pill">B.E.N. · Be Even Nicer · Founder staging</div>${content}
 </main><footer>Benevolent Energy Network · Human-led · Prototype only · No public registration</footer></body></html>`, {
     status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
@@ -279,8 +281,29 @@ async function founderPage(user, env, saved) {
     ${list}
   ` : `<div class="card warning"><strong>One more setup step required:</strong> Run the versioned SQL in <code>ben-founder-schema.sql</code> against your staging D1 database. Your existing GitHub login will continue working until then.</div>`}
   <p class="toplinks"><a href="/api/steward/launch">Read founder workboard JSON</a><a href="https://github.com/pacts-and-polyhedrals/ben-os">GitHub repository</a><a href="https://pacts-and-polyhedrals.github.io/ben-os/">Public B.E.N.</a></p>
-  <p class="quiet">Founders' staging workspace. Public registration, private casework, payments and AI remain disabled until reviewed.</p>
+  <p class="quiet">Founders' staging workspace. Public registration, private casework and payments remain disabled.</p>
+  <p><a href="/admin/ask">Ask B.E.N. (founder AI pilot)</a></p>
   <form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${esc(user.csrf)}"><button class="btn" type="submit">Sign out</button></form>`);
+}
+
+function founderAskPage(user, env, result = {}) {
+  if (!user) return redirect('/?auth=not-authorized');
+  if (!permitted(user)) return html('<h1>Access denied</h1>',403);
+  const ready=founderAIReady(env), sources=result.sources || [];
+  return html(`<p><a href="/admin">Back to founder workspace</a></p>
+  <h1>Ask <em>B.E.N.</em></h1>
+  <p>Experimental advice only. The materials are draft proposals, not adopted policy. This assistant cannot take actions, see private Drive files, or check current board decisions.</p>
+  ${result.error ? `<p class="warning" role="alert">${esc(result.error)}</p>` : ''}
+  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>Response for human review</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
+  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : '<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
+  ${ready ? `<form class="task" method="post" action="/admin/ask">
+    <input type="hidden" name="csrf" value="${esc(user.csrf)}">
+    <label for="question">Your question (up to 1,200 characters)</label>
+    <textarea id="question" name="question" rows="5" maxlength="1200" required></textarea>
+    <p>Cloudflare Workers AI processes the question and selected public draft material. B.E.N. does not save questions or replies. Leave out names of private individuals, casework, contacts and credentials.</p>
+    <label><input style="width:auto" type="checkbox" name="consent" value="yes" required> This is a non-sensitive question I agree to send.</label>
+    <button class="btn" type="submit">Ask B.E.N.</button>
+  </form>` : '<p role="status">The model is not enabled for this staging workspace.</p>'}`,result.status || 200);
 }
 
 export async function handleRequest(req, env, githubFetch = fetch) {
@@ -328,6 +351,11 @@ export async function handleRequest(req, env, githubFetch = fetch) {
       if (!permitted(user)) return json({error:'Founder or steward authorisation required'},403);
       if (!(await boardReady(env))) return json({error:'D1 founder workspace migration is not yet installed'},503);
       return json(await boardData(env));
+    }
+    if (pathname === '/admin/ask' && req.method === 'GET') return founderAskPage(user,env);
+    if (pathname === '/admin/ask' && req.method === 'POST') {
+      const answer = await answerFounderQuestion(req,env,user,cfg.base);
+      return user ? founderAskPage(user,env,answer) : json({error:answer.error},answer.status);
     }
     if (pathname === '/admin/task' && req.method === 'POST') return saveAction(req,user,env,cfg);
     if (pathname === '/admin' && req.method === 'GET') return founderPage(user,env,u.searchParams.get('updated'));
