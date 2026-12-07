@@ -24,8 +24,13 @@ and [Workers rate limiting](https://developers.cloudflare.com/workers/runtime-ap
 1. Deploy from a checkout with Wrangler so that it bundles the module and
    curated JSON imports. Dashboard-only uploads of the single Worker file
    do not bundle the dependencies. Do not overwrite the current live Worker.
-2. Retain the existing isolated GitHub App, auth and D1 bindings. Add a Workers
-   AI binding named `AI` and an independent rate-limit binding named
+2. Create a separate, empty pilot D1 database. Apply
+   `ben-pilot-identity-schema.sql` and then `ben-founder-schema.sql` to that
+   database only. Do not move existing users or OAuth sessions. Use an exact
+   HTTPS `BEN_BASE_URL` and a compatible GitHub App callback ending in
+   `/auth/github/callback`; never replace the old callback. Allow only the
+   named tester account IDs and keep client secrets in the host secret store.
+   Add a Workers AI binding named `AI` and an independent rate-limit binding named
    `FOUNDER_AI_LIMIT`. Use a unique namespace ID for the test Worker,
    initially 5 requests per minute per GitHub identity. This limiter is not a
    financial ceiling; agree a separate provider usage cap before enabling.
@@ -35,6 +40,15 @@ and [Workers rate limiting](https://developers.cloudflare.com/workers/runtime-ap
    board updates, names or account identifiers are sent with model prompts.
 4. To turn the pilot off, remove or unset `BEN_FOUNDER_AI`; no AI database
    migration needs to be reversed.
+
+If using the Cloudflare dashboard instead of Wrangler, run
+`node scripts/bundle-founder-worker.mjs` to produce the single JavaScript
+bundle under `.local/`. Verify the hash and use only the new pilot Worker’s
+editor, not the existing staging app. The test suite checks that the bundle
+is reproducible, omits source document URLs and matches the unbundled code
+for health and signed-out access. Cloudflare configuration remains separate:
+if the rate-limit binding cannot be provisioned in the chosen route, leave
+the AI off until it can be provisioned and verified.
 
 ## Release evidence still needed
 
@@ -79,3 +93,40 @@ and [Workers rate limiting](https://developers.cloudflare.com/workers/runtime-ap
   while that isolated server is running to verify a real answer through the
   Worker page, with simulated GitHub sign-in and ephemeral SQLite state. This
   exercises the app end to end locally; it is not a hosted sign-in test.
+
+
+## Health reporting versus live evidence
+
+The optional `modelConfigured` (health) and `aiConfigured` (public build
+status) fields mean the feature is enabled and model and rate-limit bindings
+are present. The health checks do not call inference or spend quota. The
+legacy `modelConnected` and `aiConnected` flags remain conservative and
+do not track signed-in tests. To verify the hosted provider, record an actual
+signed-in model response (as distinct from a checked draft reference or a
+records-unavailable response), the test date and deployed version, without
+recording secrets or private question text.
+
+## Hosted founder smoke test: 7 December 2026
+
+- Scope: isolated Cloudflare Workers Free pilot with an empty dedicated D1 at
+  provisioning, Workers AI and per-founder quota. The existing staging Worker and
+  public GitHub Pages site were not changed. Registration remains closed.
+- Signed-out access did not open the founder form. GitHub identity sign-in was
+  exercised in Chrome with the authorised founder account. No repository scope
+  was requested and no OAuth credentials are included in this evidence.
+- The first browser form rejection was fixed without weakening session, role,
+  origin, or CSRF checks. An unrelated inference failure followed on the
+  retired model. [Cloudflare's deprecation notice](https://developers.cloudflare.com/changelog/post/2026-05-08-planned-model-deprecations/)
+  names Gemma 4 as a replacement; [the Free plan still includes it](https://developers.cloudflare.com/changelog/post/2026-07-28-models-require-workers-paid/).
+- At approximately 21:08 UTC, Cloudflare Worker version `39c6933f` returned a
+  model-generated answer to a synthetic governance question through the actual
+  signed-in browser form. The answer cited draft `BEN-06`, distinguished
+  member-facing information, restricted steward operations and private casework,
+  and limited GitHub records to non-sensitive, permission-appropriate material.
+  No live records were used. The deployed dashboard patch and repository source
+  share these runtime fixes; the additive repository health fields were not
+  part of that dashboard patch.
+- This proves one hosted model path, not broad accuracy or community readiness.
+  Repeat on current-record boundaries, draft-only claims, creative mentoring,
+  model failure/recovery, keyboard/mobile and the feature kill switch before
+  widening access. No WhatsApp invitation was sent.
