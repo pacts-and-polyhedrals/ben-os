@@ -20,7 +20,7 @@ export function findKnowledge(query, limit=4) {
 }
 export function sourcesFor(entries){
  const ids=new Set(entries.map(e=>e.sourceId));
- return sources.sources.filter(s=>ids.has(s.id)).map(s=>({id:s.id,title:s.title,url:s.url,status:s.status}));
+ return sources.sources.filter(s=>ids.has(s.id)).map(s=>({id:s.id,title:s.title,status:s.status}));
 }
 export function systemPrompt(userQuestion){
   const entries=findKnowledge(userQuestion);
