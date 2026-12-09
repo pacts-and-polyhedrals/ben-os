@@ -46,14 +46,15 @@ function json(data, status = 200) {
 function esc(x) {
   return String(x ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 }
-function html(content, status = 200) {
-  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+function html(content, status = 200, lang = 'en') {
+  const es=lang==='es';
+  return new Response(`<!doctype html><html lang="${es?'es':'en'}"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta name="color-scheme" content="dark"><title>B.E.N. — Staging Identity</title>
+<meta name="color-scheme" content="dark"><title>${es?'B.E.N. — Piloto privado':'B.E.N. — Staging Identity'}</title>
 <style>html{font-family:system-ui,sans-serif;background:#151024;color:#f5efff}body{max-width:790px;margin:6vh auto;padding:20px}main{background:#251a3c;border:1px solid #62447f;border-radius:18px;padding:clamp(22px,5vw,38px)}h1{font-size:clamp(2rem,5vw,3rem);line-height:1.1}h1 em{color:#f9c96a;font-style:normal}p,li{line-height:1.65;color:#d4c6e6}.pill{color:#d9bfef;font-size:.85rem;letter-spacing:.14em;text-transform:uppercase}a,.btn{color:#fbd17e}.btn{display:inline-block;background:#f9c96a;color:#1a1232;padding:12px 20px;border:0;border-radius:12px;font-size:1rem;font-weight:700;text-decoration:none;cursor:pointer}a:focus-visible,.btn:focus-visible{outline:3px solid white;outline-offset:4px}.quiet{color:#c7b5dd}.card{background:#342447;padding:18px;border-radius:12px;margin:18px 0}.safe{color:#b9f2c9}.warning{color:#ffd38d}footer{padding-top:30px;color:#a99bc2;font-size:.9rem}
-summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f9c96a;outline-offset:3px}.task{border:1px solid #634881;border-radius:12px;padding:14px;margin:12px 0;background:#2f2248}.task small{color:#d8bbf3}.task p{margin:.7em 0}.task label{display:block;margin:12px 0 4px;color:#f3e2ff;font-weight:600}.task input,.task select,.task textarea{width:100%;padding:9px;border-radius:8px;border:1px solid #8069a2;background:#1a132b;color:#fff;font:inherit;box-sizing:border-box}.task .btn{margin-top:14px}.mini{color:#d5c6e7;font-size:.9rem}.grid{display:flex;flex-wrap:wrap;gap:12px}.grid .card{flex:1 1 140px;margin:8px 0}.toplinks{display:flex;gap:14px;flex-wrap:wrap}.sectiontitle{border-top:1px solid #685080;padding-top:16px;margin-top:28px}.updated{background:#214631;color:#d6ffe1;padding:10px;border-radius:9px}.lock{opacity:.85}a{overflow-wrap:anywhere}</style></head>
-<body><main><div class="pill">B.E.N. · Be Even Nicer · Founder staging</div>${content}
-</main><footer>Benevolent Energy Network · Human-led · Prototype only · No public registration</footer></body></html>`, {
+summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible{outline:3px solid #f9c96a;outline-offset:3px}.task{border:1px solid #634881;border-radius:12px;padding:14px;margin:12px 0;background:#2f2248}.task small{color:#d8bbf3}.task p{margin:.7em 0}.task label{display:block;margin:12px 0 4px;color:#f3e2ff;font-weight:600}.task input,.task select,.task textarea{width:100%;padding:9px;border-radius:8px;border:1px solid #8069a2;background:#1a132b;color:#fff;font:inherit;box-sizing:border-box}.task .btn{margin-top:14px}.mini{color:#d5c6e7;font-size:.9rem}.grid{display:flex;flex-wrap:wrap;gap:12px}.grid .card{flex:1 1 140px;margin:8px 0}.toplinks{display:flex;gap:14px;flex-wrap:wrap}.sectiontitle{border-top:1px solid #685080;padding-top:16px;margin-top:28px}.updated{background:#214631;color:#d6ffe1;padding:10px;border-radius:9px}.lock{opacity:.85}a{overflow-wrap:anywhere}</style></head>
+<body><main><div class="pill">B.E.N. · Be Even Nicer · ${es?'Piloto privado':'Founder staging'}</div>${content}
+</main><footer>Benevolent Energy Network · ${es?'Dirigido por personas · Prototipo · Sin registro público':'Human-led · Prototype only · No public registration'}</footer></body></html>`, {
     status, headers: { 'Content-Type': 'text/html; charset=utf-8', 'Cache-Control': 'no-store',
       'Content-Security-Policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       'X-Frame-Options': 'DENY', 'X-Content-Type-Options': 'nosniff',
@@ -63,10 +64,11 @@ summary{cursor:pointer;font-weight:650;padding:4px 0;line-height:1.5}summary:foc
 }
 function config(env) {
   const base = String(env.BEN_BASE_URL || '').replace(/\/$/, '');
-  const allowed = s => new Set(String(s || '').split(',').map(n => Number(n.trim()))
-    .filter(n => Number.isSafeInteger(n) && n > 0));
+  const allowed = s => new Set(String(s || '').split(',').map(n => n.trim())
+    .filter(n => /^[1-9][0-9]*$/.test(n)).map(Number).filter(Number.isSafeInteger));
   return { base, clientId: env.GITHUB_CLIENT_ID || '', secret: env.GITHUB_CLIENT_SECRET || '',
-    founders: allowed(env.BEN_FOUNDER_GITHUB_IDS), stewards: allowed(env.BEN_STEWARD_GITHUB_IDS) };
+    founders: allowed(env.BEN_FOUNDER_GITHUB_IDS), stewards: allowed(env.BEN_STEWARD_GITHUB_IDS),
+    testers: env.BEN_COHORT_ACCESS === 'enabled' ? allowed(env.BEN_COHORT_GITHUB_IDS) : new Set() };
 }
 function validateConfig(req, env, cfg) {
   if (!env.DB || !cfg.clientId || !cfg.secret || !cfg.base) return 'Missing required Cloudflare binding or GitHub configuration.';
@@ -79,6 +81,7 @@ function validateConfig(req, env, cfg) {
 function role(githubId, cfg) {
   if (cfg.founders.has(githubId)) return 'founder';
   if (cfg.stewards.has(githubId)) return 'steward';
+  if (cfg.testers.has(githubId)) return 'pilot_tester';
   return 'pending';
 }
 async function session(req, env, cfg) {
@@ -89,10 +92,11 @@ async function session(req, env, cfg) {
         WHERE s.hash=? AND s.expires_at>? LIMIT 1`)
     .bind(await sha256(token), Date.now()).first();
   if (!user || user.status === 'suspended') return null;
-  return { ...user, role: role(Number(user.github_id), cfg) };
+  const currentRole = role(Number(user.github_id), cfg);
+  return { ...user, role: currentRole };
 }
 async function startAuth(req, env, cfg) {
-  if (!cfg.founders.size && !cfg.stewards.size) return html('<h1>Sign-in not enabled</h1><p>No founder accounts have been authorised yet.</p>', 503);
+  if (!cfg.founders.size && !cfg.stewards.size && !cfg.testers.size) return html('<h1>Sign-in not enabled</h1><p>No founder accounts have been authorised yet.</p>', 503);
   const state = nonce();
   await env.DB.prepare('DELETE FROM oauth_states WHERE expires_at<?').bind(Date.now()).run();
   const states = await env.DB.prepare('SELECT COUNT(*) AS n FROM oauth_states').first();
@@ -138,7 +142,7 @@ async function authCallback(req, env, cfg, githubFetch) {
     const githubId = Number(identity.id);
     if (!Number.isSafeInteger(githubId) || !identity.login || typeof identity.login !== 'string')
       throw new Error('Invalid GitHub identity');
-    // Staging is founder-only. Everyone else is denied before their identity is saved.
+    // Unapproved identities are denied before their identity is saved.
     if (role(githubId, cfg) === 'pending') return redirect('/?auth=not-authorized', [clear]);
     const now = Date.now();
     const accountId = crypto.randomUUID();
@@ -153,7 +157,8 @@ async function authCallback(req, env, cfg, githubFetch) {
     const token = nonce(), csrf = nonce();
     await env.DB.prepare('INSERT INTO sessions(hash,user_id,csrf,expires_at) VALUES(?,?,?,?)')
       .bind(await sha256(token),user.id,csrf,now + SESSION_AGE_SECONDS * 1000).run();
-    return redirect('/admin', [clear, cookie(COOKIE_SESSION,token,SESSION_AGE_SECONDS)]);
+    return redirect(role(githubId,cfg) === 'pilot_tester' ? '/pilot/ask' : '/admin',
+      [clear, cookie(COOKIE_SESSION,token,SESSION_AGE_SECONDS)]);
   } catch (_) {
     // No GitHub token, client secret, code, or identity is ever written to logs.
     return redirect('/?auth=github-failed', [clear]);
@@ -230,7 +235,8 @@ function authMessage(code) {
   return {
     declined: 'GitHub authorisation was cancelled.',
     'invalid-state': 'The login validation failed or expired. Please start again.',
-    'not-authorized': 'This staging environment is only available to explicitly authorised founders or stewards.',
+    'sign-in-required': 'Sign in with an approved GitHub account to try the private B.E.N. pilot.',
+    'not-authorized': 'This staging environment is only available to explicitly authorised accounts.',
     'github-failed': 'GitHub sign-in could not be completed. Check the GitHub App callback and try again.',
   }[code] || '';
 }
@@ -238,8 +244,8 @@ function homepage(user, code) {
   const message = authMessage(code);
   return html(`<h1>Be <em>Even</em> Nicer.</h1>
   <p>This private staging gateway is where we test GitHub sign-in and founder permissions before activating the full B.E.N. community OS.</p>
-  ${message ? `<div class="card warning">${esc(message)}</div>` : ''}
-  ${user ? `<div class="card safe">Signed in as ${esc(user.github_login)} (${esc(user.role)}).</div><a class="btn" href="/admin">Open founder dashboard</a>`
+  ${message ? `<div class="card ${code === 'sign-in-required' ? 'safe' : 'warning'}">${esc(message)}</div>` : ''}
+  ${user ? `<div class="card safe">Signed in as ${esc(user.github_login)} (${esc(user.role)}).</div>${user.role === 'pilot_tester' ? '<a class="btn" href="/pilot/ask">Open the B.E.N. pilot</a>' : '<a class="btn" href="/admin">Open founder dashboard</a>'}`
     : '<p><a class="btn" href="/auth/github">Sign in with GitHub</a></p>'}
   <p class="quiet">Public membership is closed. Your GitHub sign-in grants no repository permissions.</p>
   <p><a href="https://pacts-and-polyhedrals.github.io/ben-os/">Visit the existing public B.E.N. website</a></p>`);
@@ -287,34 +293,52 @@ async function founderPage(user, env, saved) {
   <form method="post" action="/auth/logout"><input type="hidden" name="csrf" value="${esc(user.csrf)}"><button class="btn" type="submit">Sign out</button></form>`);
 }
 
-function founderAskPage(user, env, result = {}) {
-  if (!user) return redirect('/?auth=not-authorized');
-  if (!permitted(user)) return html('<h1>Access denied</h1>',403);
+function founderAskPage(user, env, result = {}, cohort = false, lang = 'en') {
+  const es=lang==='es', tr=(en,sp)=>es?sp:en;
+  const askPath=cohort?'/pilot/ask':'/admin/ask';
+  const esErrors={
+    400:'Revisa la pregunta y confirma que no incluye información sensible. Si el formulario no se envió bien, vuelve a cargar la página.',
+    403:'No se pudo verificar el acceso o la sesión. Vuelve a cargar la página e inicia sesión si hace falta.',
+    413:'La pregunta es demasiado larga. Usa 1.200 caracteres como máximo.',
+    429:'Se alcanzó el límite de solicitudes. Inténtalo más tarde.',
+    502:'El modelo no devolvió una respuesta utilizable. Puedes volver a intentarlo.',
+    503:'El modelo no está disponible. No se generó una respuesta. Puedes volver a intentarlo más tarde.',
+  };
+  const headersES={
+    'draft-reference':'Referencia de borrador (no generada por IA)', 'records-unavailable':'Registros actuales no disponibles',
+    'urgent-human-support':'Busca ayuda humana ahora','clinical-boundary':'Apoyo creativo, no diagnóstico',
+    'human-connection-boundary':'Apoyo y límites','listen-only':'Escuchar, no aconsejar','peer-invitation':'Una invitación opcional',
+  };
+  if (!user) return redirect('/?auth=sign-in-required');
+  if (cohort ? user.role !== 'pilot_tester' : !permitted(user)) return html('<h1>'+tr('Access denied','Acceso denegado')+'</h1>',403,lang);
   const ready=founderAIReady(env), sources=result.sources || [], reflection=result.reflection;
   const reflectionCard=reflection ? `<details class="card" lang="${esc(reflection.lang)}"${reflection.explicit?' open':''}>
     <summary>${esc(reflection.invitation)}</summary><p>${esc(reflection.note)}</p>
     <ol>${reflection.questions.map(q=>`<li>${esc(q)}</li>`).join('')}</ol>
     </details>` : '';
-  return html(`<p><a href="/admin">Back to founder workspace</a></p>
-  <h1>Ask <em>B.E.N.</em></h1>
-  <p>Experimental advice only. The materials are draft proposals, not adopted policy. This assistant cannot take actions, see private Drive files, or check current board decisions.</p>
-  ${result.error ? `<p class="warning" role="alert">${esc(result.error)}</p>` : ''}
-  ${result.answer ? `<section class="card" aria-label="B.E.N. response"><h2>${result.kind==='draft-reference'?'Draft reference (not AI-generated)':result.kind==='records-unavailable'?'Live records unavailable':result.kind==='urgent-human-support'?'Get human support now':result.kind==='clinical-boundary'?'Creative support, not diagnosis':result.kind==='human-connection-boundary'?'Support and boundaries':result.kind==='listen-only'?'Listening, not advice':result.kind==='peer-invitation'?'An optional invitation':'Response for human review'}</h2><p style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
-  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${esc(x.title)} (draft)</li>`).join('')}</ul>` : ['records-unavailable','urgent-human-support','clinical-boundary','human-connection-boundary','listen-only','peer-invitation'].includes(result.kind)?'':'<p>No project source cited. Verify claims before relying on this response.</p>'}</section>` : ''}
+  return html(`${cohort
+    ? `<form action="/auth/logout" method="post"><input type="hidden" name="csrf" value="${esc(user.csrf)}"><button class="btn" type="submit">${tr('Sign out','Cerrar sesión')}</button></form>`
+    : `<p><a href="/admin">${tr('Back to founder workspace','Volver al espacio de fundadores (en inglés)')}</a></p>`}
+  <p><a href="${askPath}${es?'':'?lang=es'}" lang="${es?'en':'es'}">${es?'English':'Español'}</a></p>
+  <h1>${tr('Ask','Pregúntale a')} <em>B.E.N.</em></h1>
+  <p>${cohort ? tr('A private creative sounding board, not therapy or a replacement for human support. Share only what you are comfortable sharing. Participation and reflection are optional.','Un espacio privado para compartir ideas creativas. No es terapia ni reemplaza el apoyo humano. Comparte solo lo que quieras. Participar y reflexionar es opcional.') : tr('Experimental advice only. The materials are draft proposals, not adopted policy. This assistant cannot take actions, see private Drive files, or check current board decisions.','Orientación experimental. Los materiales son borradores, no políticas aprobadas. B.E.N. no puede actuar en tu nombre, ver archivos privados de Drive ni consultar decisiones actuales del consejo.')}</p>
+  ${result.error ? `<p class="warning" role="alert">${esc(es ? esErrors[result.status] || 'No se pudo responder. Inténtalo más tarde.' : result.error)}</p>` : ''}
+  ${result.answer ? `<section class="card" aria-label="${tr('B.E.N. response','Respuesta de B.E.N.')}"><h2>${es ? headersES[result.kind] || 'Respuesta para revisión humana' : result.kind==='draft-reference'?'Draft reference (not AI-generated)':result.kind==='records-unavailable'?'Live records unavailable':result.kind==='urgent-human-support'?'Get human support now':result.kind==='clinical-boundary'?'Creative support, not diagnosis':result.kind==='human-connection-boundary'?'Support and boundaries':result.kind==='listen-only'?'Listening, not advice':result.kind==='peer-invitation'?'An optional invitation':'Response for human review'}</h2><p${result.answerLang==='es' && !es ? ' lang="es"' : es && result.answerLang!=='es' ? ' lang="en"' : ''} style="white-space:pre-wrap;overflow-wrap:anywhere">${esc(result.answer)}</p>
+  ${sources.length ? `<ul>${sources.map(x=>`<li>${esc(x.id)}: ${es?`<span lang="en">${esc(x.title)}</span> (borrador)`:`${esc(x.title)} (draft)`}</li>`).join('')}</ul>` : ['records-unavailable','urgent-human-support','clinical-boundary','human-connection-boundary','listen-only','peer-invitation'].includes(result.kind)?'':`<p>${tr('No project source cited. Verify claims before relying on this response.','No se citó ninguna fuente del proyecto. Verifica las afirmaciones antes de usar esta respuesta.')}</p>`}</section>` : ''}
   ${reflectionCard}
-  ${ready ? `<form class="task" method="post" action="/admin/ask">
+  ${ready ? `<form class="task" method="post" action="${askPath}${es?'?lang=es':''}">
     <input type="hidden" name="csrf" value="${esc(user.csrf)}">
-    <label for="question">Your question (up to 1,200 characters)</label>
-    <textarea id="question" name="question" rows="5" maxlength="1200" required></textarea>
-    <p>Cloudflare Workers AI processes the question and selected public draft material unless an editorially reviewed draft reference is available. B.E.N. does not save questions or replies. Leave out names of private individuals, casework, contacts and credentials.</p>
-    <label><input style="width:auto" type="checkbox" name="consent" value="yes" required> This is a non-sensitive question I agree to send.</label>
-    <button class="btn" type="submit">Ask B.E.N.</button>
-  </form>` : '<p role="status">The model is not enabled for this staging workspace.</p>'}`,result.status || 200);
+    <label for="question">${tr('Your question (up to 1,200 characters)','Tu pregunta (hasta 1.200 caracteres)')}</label>
+    <textarea id="question" name="question" rows="5" maxlength="1200" aria-describedby="question-privacy" required></textarea>
+    <p id="question-privacy">${tr('Cloudflare Workers AI processes the question when this pilot generates a reply. Some questions get a built-in response without calling the model. B.E.N. does not save questions or replies in its database. This form is not monitored for urgent help. Leave out private names, casework, contact details and passwords.','Cloudflare Workers AI procesa tu pregunta cuando el piloto genera una respuesta. Algunas preguntas reciben una respuesta del propio sistema, sin consultar al modelo. B.E.N. no guarda preguntas ni respuestas en su base de datos. Nadie supervisa este formulario para atender urgencias. No incluyas nombres privados, detalles de casos, datos de contacto ni contraseñas.')}</p>
+    <label><input style="width:auto" aria-describedby="question-privacy" type="checkbox" name="consent" value="yes" required> ${tr('This is a non-sensitive question I agree to send.','Confirmo que mi pregunta no contiene información sensible y acepto enviarla.')}</label>
+    <button class="btn" type="submit">${tr('Ask B.E.N.','Preguntar a B.E.N.')}</button>
+  </form>` : `<p role="status">${tr('The model is not enabled for this staging workspace.','El modelo no está habilitado en este espacio de pruebas.')}</p>`}`,result.status || 200,lang);
 }
 
 export async function handleRequest(req, env, githubFetch = fetch) {
   const cfg = config(env);
-  const u = new URL(req.url), pathname = u.pathname;
+  const u = new URL(req.url), pathname = u.pathname, askLang=u.searchParams.get('lang')==='es'?'es':'en';
   const error = validateConfig(req, env, cfg);
   if (error) return json({ status:'not-ready', message:error }, 503);
   try {
@@ -349,7 +373,7 @@ export async function handleRequest(req, env, githubFetch = fetch) {
     if (pathname === '/auth/github' && req.method === 'GET') return startAuth(req,env,cfg);
     if (pathname === '/auth/github/callback' && req.method === 'GET') return authCallback(req,env,cfg,githubFetch);
     const user = await session(req,env,cfg);
-    if (pathname === '/api/me' && req.method === 'GET') return json({user:user ? {
+    if (pathname === '/api/me' && req.method === 'GET') return json({user:user && user.role !== 'pending' ? {
       name:user.display_name, githubLogin:user.github_login, role:user.role, status:user.status,
       githubId:user.github_id } : null, registrationOpen:false,
       note:'Founder staging only. No member registration or additional role permissions.' });
@@ -358,10 +382,17 @@ export async function handleRequest(req, env, githubFetch = fetch) {
       if (!(await boardReady(env))) return json({error:'D1 founder workspace migration is not yet installed'},503);
       return json(await boardData(env));
     }
-    if (pathname === '/admin/ask' && req.method === 'GET') return founderAskPage(user,env);
+    if (pathname === '/pilot/ask' && cfg.testers.size) {
+      if (req.method === 'GET') return founderAskPage(user,env,{},true,askLang);
+      if (req.method === 'POST') {
+        const answer = await answerFounderQuestion(req,env,user,cfg.base,{cohort:true});
+        return user ? founderAskPage(user,env,answer,true,askLang) : json({error:answer.error},answer.status);
+      }
+    }
+    if (pathname === '/admin/ask' && req.method === 'GET') return founderAskPage(user,env,{},false,askLang);
     if (pathname === '/admin/ask' && req.method === 'POST') {
       const answer = await answerFounderQuestion(req,env,user,cfg.base);
-      return user ? founderAskPage(user,env,answer) : json({error:answer.error},answer.status);
+      return user ? founderAskPage(user,env,answer,false,askLang) : json({error:answer.error},answer.status);
     }
     if (pathname === '/admin/task' && req.method === 'POST') return saveAction(req,user,env,cfg);
     if (pathname === '/admin' && req.method === 'GET') return founderPage(user,env,u.searchParams.get('updated'));
@@ -375,7 +406,7 @@ export async function handleRequest(req, env, githubFetch = fetch) {
       await env.DB.prepare('DELETE FROM sessions WHERE hash=?').bind(await sha256(token)).run();
       return redirect('/',[cookie(COOKIE_SESSION,'',0)]);
     }
-    if (pathname === '/' && req.method === 'GET') return homepage(user,u.searchParams.get('auth'));
+    if (pathname === '/' && req.method === 'GET') return homepage(user?.role === 'pending' ? null : user,u.searchParams.get('auth'));
     if (pathname.startsWith('/api/')) return json({error:'This endpoint is not installed in the staging identity gateway.'},501);
     return html('<h1>Not found</h1><p><a href="/">Return to B.E.N. staging</a></p>',404);
   } catch (_) {
