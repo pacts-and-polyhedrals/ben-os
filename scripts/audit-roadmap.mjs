@@ -33,8 +33,16 @@ const results=dependencyOrder().map(id=>{
   const m=modules.get(id), d=status.get(id);
   if(!d) throw Error('No implementation status for '+id);
   if(!Array.isArray(m.acceptance)||!m.acceptance.length)throw Error('No acceptance criteria for '+id);
-  const stories=issues.filter(s=>s.moduleId===id).map(s=>({id:s.id,title:s.title}));
-  if(stories.length!==m.stories.length)throw Error('Story mapping incomplete for '+id);
+  const rows=issues.filter(s=>s.moduleId===id);
+  if(rows.length!==m.stories.length)throw Error('Story mapping incomplete for '+id);
+  const byId=new Map(rows.map(s=>[s.id,s]));
+  const stories=m.stories.map((title,i)=>{
+    const storyId=id+'-'+String(i+1).padStart(2,'0');
+    const story=byId.get(storyId);
+    if(!story || story.title!==title) throw Error('Story mapping differs from source for '+storyId);
+    if(!Array.isArray(story.acceptance) || !story.acceptance.length) throw Error('No story acceptance criteria for '+storyId);
+    return {id:storyId,title,acceptanceCriteria:story.acceptance};
+  });
   return {
     id, name:m.name, targetRelease:m.release, priority:m.priority, dependsOn:m.depends,
     baselineStage:d.stage, baselineRecorded:d.whatExists, baselineEvidence:d.evidence||[],

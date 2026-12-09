@@ -21,8 +21,12 @@ const principles=rawPrinciples.map(({id,title,text})=>({id,title,text}));
 const entries=JSON.parse(knowledge).entries.map(({sourceId,title,terms,body})=>({sourceId,title,terms,body}));
 let inline=inlineJSON(ai,'charter','charter',{principles,benTest});
 inline=inlineJSON(inline,'knowledge','knowledge',{entries});
-const creativeLink="import { creativeContext, humanFirst, privateSupportReply, traumaInformedDesign, offersExclusiveAIConnection } from './founder-creative.mjs';";
-if(inline.split(creativeLink).length!==2)throw Error('Expected exactly one founder creative import.');
+const creativeImports=[...inline.matchAll(/^import\s*\{([\w,\s]+)\}\s*from '\.\/founder-creative\.mjs';$/gm)];
+if(creativeImports.length!==1)throw Error('Expected exactly one founder creative import.');
+const [creativeLink, rawSymbols]=creativeImports[0];
+const creativeExports=new Set([...creative.matchAll(/^export (?:function|const) (\w+)\b/gm)].map(([,name])=>name));
+if(rawSymbols.split(',').map(name=>name.trim()).filter(Boolean).some(name=>!creativeExports.has(name)))
+  throw Error('The creative import names do not match the ESM exports.');
 const disciplines=JSON.parse(curriculum).disciplines.map(({id,name,techniques,starterExercise,feedbackQuestions})=>({id,name,techniques,starterExercise,feedbackQuestions}));
 const creativeInline=inlineJSON(creative,'curriculum','creative-curriculum',{disciplines});
 inline=inline.replace(creativeLink,()=>creativeInline);
