@@ -27,6 +27,10 @@ part of this milestone. Use ACT-013 as the source task.
   initial cohort. Add interest groups later only when members want them and
   admins can cover them, preserving the original ACT-013 intent.
 
+This founder feedback cohort is not the member directory rollout described by
+M03. The latter has its own moderator coverage and consultation gates. A founder
+pilot going well does not approve opening topic groups or connecting chat data.
+
 **Proposed invitation, not sent**
 
 > We're starting a small first group for B.E.N. (Be Even Nicer), a community for

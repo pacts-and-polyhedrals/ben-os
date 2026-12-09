@@ -1,6 +1,6 @@
 # Source audit — 26 October 2026
 
-Primary source: B.E.N. Google Drive folder **B.E.N. - Benevolent Energy Network**. References are listed in `config/source-registry.json` (permissioned links; keep repository private). These notes distinguish the source documents' state from proposed AI implementation.
+Primary source: B.E.N. Google Drive folder **B.E.N. - Benevolent Energy Network**. The repository's `config/source-registry.json` lists source identifiers and draft metadata, not permissioned document URLs. Authorised stewards resolve originals separately. These notes distinguish the source documents' state from proposed AI implementation.
 
 ## Reviewed sources and findings
 
