@@ -140,3 +140,6 @@ after correctly suggesting the person could invite a friend. Both are tone
 and role-clarity follow-ups. Neither this developer review nor one small
 synthetic set is independent safety validation. Test unseen paraphrases and
 the actual hosted candidate before offering a wider cohort access.
+
+See the [no-cost tool options](CREATIVE_TOOL_OPTIONS.md) for additional candidates,
+their data paths, and why they are not dependencies of this pilot.

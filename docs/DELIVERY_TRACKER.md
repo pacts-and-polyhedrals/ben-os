@@ -86,3 +86,8 @@ evidence locations and gates. It does not mark anything verified or invent
 evidence where no review has been recorded. For each module, review the actual
 test/decision artifacts before changing acceptance status; keep sources and
 dates scoped to exactly what they demonstrate.
+
+## December founder creative evidence
+
+See the [dated pilot evidence and open gates for A04, A07 and M17](FOUNDER_CREATIVE_ROADMAP_EVIDENCE.md).
+It supplements the October baseline without marking any story or module complete.
