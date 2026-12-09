@@ -1,7 +1,7 @@
 import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {answerFounderQuestion} from '../src/founder-ai.mjs';
-import {creativeContext,privateSupportReply} from '../src/founder-creative.mjs';
+import {creativeContext,creativeDisciplineId,privateSupportReply} from '../src/founder-creative.mjs';
 import curriculum from '../config/creative-curriculum.json' with {type:'json'};
 const origin='https://ben-creative.test';
 const founder={role:'founder',github_id:1,csrf:'test'};
@@ -18,6 +18,19 @@ test('all 48 existing creative disciplines are available as bounded lesson conte
   assert.ok(creativeContext('Help me learn '+discipline.id.replaceAll('-',' ')+' please').includes(discipline.starterExercise),discipline.id);
  }
 });
+test('specific creative medium wins over freestyle and supports accented Spanish craft cues',()=>{
+ for (const [prompt,id] of [
+  ['Give me three words for freestyle rap; don’t write my bars','spoken-word'],
+  ['Can you suggest a breakdance freestyle warm-up?','hiphop-dance'],
+  ['Quiero practicar animación','animation'],
+  ['Quiero diseñar un juego de mesa hecho con papel','game-design'],
+  ['¿Un ejercicio de BAILE URBANO para mí?','hiphop-dance'],
+ ]) assert.equal(creativeDisciplineId(prompt),id,prompt);
+ assert.equal(creativeDisciplineId('Help with freestyle'),null);
+ assert.match(creativeContext('Help with freestyle'),/Ask one short question/);
+ assert.doesNotMatch(creativeContext('Can you suggest a breakdance freestyle warm-up?'),/Spoken word/);
+});
+
 test('creative discouragement gets a specific starter and non-judgmental human-first guidance',async()=>{
  const {env,calls}=fixture();
  const response=await answerFounderQuestion(request('I am embarrassed by my sketches and feel alone. Could a friend draw with me?'),env,founder,origin);
@@ -56,7 +69,6 @@ test('decision support only offers an optional B.E.N. Test when relevant',async(
  const {env,calls}=fixture();
  for(const prompt of [
    'I am torn about joining a community art group.',
-   "I've made my decision to step back from the workshop.",
  ]){
    const r=await answerFounderQuestion(request(prompt),env,founder,origin);
    assert.equal(r.kind,'model');
@@ -71,6 +83,40 @@ test('decision support only offers an optional B.E.N. Test when relevant',async(
  }
  assert.match(calls[0].messages[0].content,/never guarantee the outcome/);
 });
+test('a settled decision can be revisited without reopening ordinary craft requests',async()=>{
+ const {env,calls}=fixture();
+ for(const [prompt,expected] of [
+  ["I've decided to step back from the choir. Can we take a second look?", /reflect on your decision/],
+  ['Ya decidí. ¿Me ayudas a repasar mi decisión?', /repasar tu decisión/],
+ ]){
+  const r=await answerFounderQuestion(request(prompt),env,founder,origin);
+  assert.match(r.reflection.invitation,expected);
+  assert.match(calls.at(-1).messages[0].content,/Treat the existing choice as the starting point/);
+  assert.doesNotMatch(calls.at(-1).messages[0].content,/Help the person consider trade-offs/);
+  assert.equal(r.reflection.explicit,false);
+  assert.equal(r.reflection.questions.length,9);
+ }
+ for(const prompt of [
+  "I've made my decision to step back from the workshop.",
+  "I've decided to try watercolor. How do I make a smooth wash with one brush?",
+ ]){
+  const r=await answerFounderQuestion(request(prompt),env,founder,origin);
+  assert.equal(r.reflection,undefined,prompt);
+  assert.doesNotMatch(calls.at(-1).messages[0].content,/Treat the existing choice as the starting point/);
+ }
+});
+test('declining the Test does not cancel a request to reflect on a settled decision',async()=>{
+ const {env,calls}=fixture();
+ for(const prompt of [
+  "I've decided to pause the class but want a second look. Skip the B.E.N. Test, please.",
+  'Ya decidí hacer una pausa en el coro. ¿Me ayudas a repasar mi decisión, sin la prueba?',
+ ]){
+  const r=await answerFounderQuestion(request(prompt),env,founder,origin);
+  assert.equal(r.reflection,undefined);
+  assert.match(calls.at(-1).messages[0].content,/Treat the existing choice as the starting point/);
+  assert.doesNotMatch(calls.at(-1).messages[0].content,/compare two relevant options/);
+ }
+});
 test('an explicit B.E.N. Test shows the canonical questions without calling AI',async()=>{
  const {env,calls}=fixture();
  const r=await answerFounderQuestion(request('Can I take the B.E.N. Test?'),env,founder,origin);
@@ -82,6 +128,15 @@ test('an explicit B.E.N. Test shows the canonical questions without calling AI',
  assert.equal(es.reflection.lang,'es');
  assert.equal(es.reflection.questions.length,9);
  assert.match(es.reflection.note,/La decisión sigue siendo tuya/);
+ assert.equal(calls.length,0);
+});
+
+test('the reflection card honors explicit language requests in either direction',async()=>{
+ const {env,calls}=fixture();
+ const es=await answerFounderQuestion(request('Can I take the B.E.N. Test? Please reply in Spanish.'),env,founder,origin);
+ assert.equal(es.reflection.lang,'es');
+ const en=await answerFounderQuestion(request('Quiero hacer la prueba de B.E.N. Responde en inglés.'),env,founder,origin);
+ assert.equal(en.reflection.lang,'en');
  assert.equal(calls.length,0);
 });
 
@@ -135,4 +190,89 @@ test('requested ten-minute drawing invite has a genuine and consequence-free opt
  assert.match(r.answer,/No worries at all/);
  assert.match(r.answer,/don’t need to say why/);
  assert.equal(calls.length,0);
+});
+
+
+test('creative guidance defaults to private practice and a no-debt invitation',async()=>{
+ const {env,calls}=fixture();
+ await answerFounderQuestion(request('I want to see if a friend would draw together sometime.'),env,founder,origin);
+ for(const phrase of [/Default to private practice/,/Do not ask people to show their work/,/a follow-up question is not required/,/ordinary request, not a gift or debt/,/avoid assuming gender/]){
+  assert.match(calls[0].messages[0].content,phrase);
+ }
+});
+test('declining reflection leads to concrete participation options rather than a task',async()=>{
+ const {env,calls}=fixture();
+ const result=await answerFounderQuestion(request('No sé si volver al coro. Mejor sin el test de B.E.N. ¿Me ayudas a pensar en las opciones?'),env,founder,origin);
+ assert.equal(result.reflection,undefined);
+ assert.match(calls[0].messages[0].content,/short visit they can leave whenever they choose, or taking more time away/);
+});
+test('the creative model gets a per-request language instruction, and clear mismatches are withheld',async()=>{
+ const {env}=fixture(), prompts=[];
+ let response='Puedes hablar con alguien que quieres y hacer un dibujo para practicar.';
+ env.AI.run=async(_model,args)=>{prompts.push(args.messages[0].content);return {response}};
+ let r=await answerFounderQuestion(request('I am torn about inviting a friend to draw with me because I worry they will feel obliged to say yes.'),env,founder,origin);
+ assert.equal(r.status,502);
+ assert.equal(r.answer,undefined);
+ assert.match(r.error,/another language/);
+ assert.match(prompts.at(-1),/^Write the entire reply in English\./);
+ r=await answerFounderQuestion(request('Could you offer a small sketch exercise with one pencil? Reply in Spanish.'),env,founder,origin);
+ assert.equal(r.status,200);
+ assert.match(prompts.at(-1),/^Write the entire reply in Spanish\./);
+ response='You could try a short walk and then sketch the view if you want.';
+ r=await answerFounderQuestion(request('Quiero practicar con una amiga, ¿qué dibujo podemos intentar para empezar?'),env,founder,origin);
+ assert.equal(r.status,502);
+ assert.equal(r.answer,undefined);
+ assert.match(r.error,/otro idioma/);
+ r=await answerFounderQuestion(request('Skitsering?'),env,founder,origin);
+ assert.equal(r.status,200);
+ assert.doesNotMatch(prompts.at(-1),/^Write the entire reply in (English|Spanish)\./);
+});
+test('stock model requests to share private sketches are dropped unless the user asked to share',async()=>{
+ const {env}=fixture();
+ let answer='Try sketching a shape for two minutes. You can stop whenever you like. Would you like to share what you draw?';
+ env.AI.run=async()=>({response:answer});
+ let r=await answerFounderQuestion(request('I am safe now. Could you suggest a small sketch exercise I can try?'),env,founder,origin);
+ assert.equal(r.answer,'Try sketching a shape for two minutes. You can stop whenever you like.');
+ r=await answerFounderQuestion(request('I want feedback on my sketch. Could I show you after I try it?'),env,founder,origin);
+ assert.equal(r.answer,answer);
+ answer='Puedes dibujar una forma durante dos minutos. ¿Te gustaría compartir lo que dibujes?';
+ r=await answerFounderQuestion(request('Quiero practicar con un dibujo simple. ¿Qué puedo intentar hoy con lápiz?'),env,founder,origin);
+ assert.equal(r.answer,'Puedes dibujar una forma durante dos minutos.');
+});
+
+
+test('an unsolicited terminal offer to share or discuss further is removed, not ordinary encouragement',async()=>{
+ const {env}=fixture();
+ const q='I want a quick sketch exercise I can do on my own.';
+ const first='Try drawing two shapes. You can stop anytime.';
+ env.AI.run=async()=>({response:first+" Let me know if you'd like to share or discuss further."});
+ assert.equal((await answerFounderQuestion(request(q),env,founder,origin)).answer,first);
+ env.AI.run=async()=>({response:first+' You can share it with a friend if you want.'});
+ assert.equal((await answerFounderQuestion(request(q),env,founder,origin)).answer,first+' You can share it with a friend if you want.');
+});
+
+test('a stated privacy boundary takes precedence over sharing words in English and Spanish', async () => {
+ const {env}=fixture();
+ let system;
+ let response;
+ env.AI.run=async(_model,args)=>{system=args.messages[0].content;return {response};};
+ const privateRequests=[
+  ['I want feedback on an exercise, but I prefer not to share my sketch. Can I review it myself?',
+   'Try looking at the outline upside down. Would you like to show me your sketch?',
+   'Try looking at the outline upside down.'],
+  ['Quiero probar la acuarela pero prefiero no mostrarlo a nadie. ¿Qué puedo intentar?',
+   'Puedes probar un degradado en una hoja. ¿Te gustaría compartirlo conmigo?',
+   'Puedes probar un degradado en una hoja.'],
+ ];
+ for(const [question, answer, expected] of privateRequests){
+  response=answer;
+  const result=await answerFounderQuestion(request(question),env,founder,origin);
+  assert.equal(result.status,200);
+  assert.equal(result.answer,expected);
+  assert.match(system,/explicitly prefers to keep the work private/);
+ }
+ response='Puedes mirar primero las sombras. ¿Te gustaría mostrármelo?';
+ const requested=await answerFounderQuestion(request('Tengo un dibujo a lápiz. ¿Puedo mostrarte lo que hice para que me des comentarios?'),env,founder,origin);
+ assert.equal(requested.answer,response);
+ assert.doesNotMatch(system,/explicitly prefers to keep the work private/);
 });
